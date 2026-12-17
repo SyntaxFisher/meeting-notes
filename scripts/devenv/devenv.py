@@ -200,9 +200,9 @@ def render(scenario):
 # the guest); and what happens to the meeting window (`view`): "chat" brings Teams' main window
 # over it, as when someone works in Teams chat during a call, "covered" puts another app's window
 # over the whole screen for `seconds`, "minimized" minimizes it, "compact-minimized" minimizes
-# the compact view Teams opens meanwhile, "other-desktop" puts it in full screen on a desktop of
-# its own and returns to Teams' main window on the first desktop, and "meeting" brings the
-# meeting window back.
+# the compact view Teams opens meanwhile (for a covered window, only if it opens), "other-desktop"
+# puts it in full screen on a desktop of its own and returns to Teams' main window on the first
+# desktop, and "meeting" brings the meeting window back.
 ACTIONS = ("mute", "unmute", "raise-hand", "lower-hand", "share-screen", "stop-sharing",
            "teams-view")
 
@@ -711,10 +711,14 @@ def desktop_view(view, seconds=None):
         teams_control("speaking")  # builds the helper before it runs in the background
         COVERS.append(subprocess.Popen([str(CONTROL), "cover", str(float(seconds or 20))]))
     elif view == "compact-minimized":
-        # Teams opens the compact view a few seconds after the meeting window disappears.
-        deadline = time.monotonic() + 15
+        # Teams opens the compact view a few seconds after the meeting window disappears, but not
+        # always for a window that is only covered. Waiting longer then would delay the playback.
+        deadline = time.monotonic() + (1.5 if COVERS else 15)
         while teams_control("minimize", "--compact").returncode != 0:
             if time.monotonic() > deadline:
+                if COVERS:
+                    print("Teams opened no compact view for the covered meeting.", flush=True)
+                    return
                 fail("Teams opened no compact view to minimize.")
             time.sleep(0.5)
     elif view == "minimized":

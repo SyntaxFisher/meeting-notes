@@ -9,7 +9,8 @@ import teams_update
 
 def report(score=None, meeting_exit=0, scenario="standup", **extra):
     return {"teams": "2.0",
-            "runs": [{"scenario": scenario, "meeting_exit": meeting_exit, "score": score}],
+            "runs": [{"scenario": scenario, "log": "meeting.log",
+                      "meeting_exit": meeting_exit, "score": score}],
             "previous": None, "app_log": {"counts": {}}, **extra}
 
 
@@ -75,7 +76,7 @@ class TeamsUpdateTests(unittest.TestCase):
 
     def test_every_scenario_counts(self):
         two = report(GOOD)
-        two["runs"].append({"scenario": "hidden", "meeting_exit": 0,
+        two["runs"].append({"scenario": "hidden", "meeting_exit": 0, "log": "hidden.log",
                             "score": {**GOOD, "mutedSpeechLeaked": 0.5}})
         level, reasons = teams_update.verdict_for(two)
         self.assertEqual(level, "red")

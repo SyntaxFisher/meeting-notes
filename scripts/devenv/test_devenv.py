@@ -111,6 +111,20 @@ class LivePlaybackTests(unittest.TestCase):
                             {"at": 2, "action": "raise-hand", "speaker": "kim"}]}
         self.assertEqual(devenv.guest_plan(truth, "kim"), [{"id": "a.wav", "at": 1}])
 
+    def test_only_a_covered_meeting_window_may_lack_a_compact_view(self):
+        clock = [0.0]
+        missing = subprocess.CompletedProcess([], 1)
+        action = {"action": "teams-view", "view": "compact-minimized"}
+        with patch.object(devenv, "teams_control", return_value=missing), \
+                patch.object(devenv.time, "monotonic", side_effect=lambda: clock[0]), \
+                patch.object(devenv.time, "sleep",
+                             side_effect=lambda seconds: clock.__setitem__(0, clock[0] + seconds)):
+            with patch.object(devenv, "COVERS", [object()]), patch("builtins.print"):
+                devenv.run_action(action, {})
+            self.assertLess(clock[0], 2.5, "The next turn must not start late")
+            with patch.object(devenv, "COVERS", []), self.assertRaises(SystemExit):
+                devenv.run_action(action, {})
+
     def test_a_guest_shares_and_stops_sharing_once(self):
         class Buttons:
             def __init__(self, page, label):
