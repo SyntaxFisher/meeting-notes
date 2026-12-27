@@ -12,6 +12,34 @@ import wave
 import devenv
 
 
+class PassageTests(unittest.TestCase):
+    def setUp(self):
+        self.segments = [
+            dict(start=1, end=2, speaker="A", text="Am ersten"),
+            dict(start=2, end=3, speaker="A", text="Tag."),
+            dict(start=3, end=4, speaker="B", text="Genau!"),
+            dict(start=6, end=7, speaker="A", text="Genau."),
+        ]
+        self.checks = [["same", [1, 3, "ersten Tag"], [6, 7, "genau"]],
+                       ["different", [1, 2, "am"], [3, 4, "genau"]]]
+
+    def test_segmentation_and_label_numbers_do_not_matter(self):
+        self.assertEqual(list(devenv.check_passages(self.segments, self.checks)), [])
+        for segment in self.segments:
+            segment["speaker"] = "S2" if segment["speaker"] == "A" else "S1"
+        self.assertEqual(list(devenv.check_passages(self.segments, self.checks)), [])
+
+    def test_regressions_and_ambiguous_evidence_fail(self):
+        self.segments[1]["speaker"] = "B"
+        self.segments[2]["speaker"] = "A"
+        self.checks.extend([["same", [3, 7, "genau"], [6, 7, "genau"]],
+                            ["same", [4, 6, "genau"], [6, 7, "genau"]]])
+        errors = list(devenv.check_passages(self.segments, self.checks))
+        self.assertEqual(len(errors), 4)
+        for error, expected in zip(errors, ["no single speaker", "different", "found 2", "found 0"]):
+            self.assertIn(expected, error)
+
+
 class LivePlaybackTests(unittest.TestCase):
     def test_scoring_rejects_split_and_truncated_recordings(self):
         first = {"id": "first", "started_at": "2026-01-01T12:00:00+00:00",

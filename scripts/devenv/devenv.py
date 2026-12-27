@@ -418,6 +418,51 @@ def print_report(report):
         print(f"Muted speech leaked:   {report['mutedSpeechLeaked']:.0%} of distinctive words")
 
 
+def check_passages(segments, checks):
+    """Compare audio-verified phrases without depending on stable speaker labels."""
+    if not isinstance(checks, list) or not checks:
+        raise ValueError("expected a nonempty list of checks")
+
+    def speaker(phrase):
+        start, end, text = phrase
+        target = words(text)
+        if not target or not 0 <= start < end:
+            raise ValueError("expected [start seconds, end seconds, nonempty phrase]")
+        tokens = [(word, segment["speaker"]) for segment in segments
+                  if segment["start"] < end and segment["end"] > start
+                  for word in words(segment["text"])]
+        matches = [tokens[i:i + len(target)] for i in range(len(tokens) - len(target) + 1)
+                   if [w for w, _ in tokens[i:i + len(target)]] == target]
+        if len(matches) != 1:
+            raise ValueError(f"{start}s: expected one phrase, found {len(matches)}")
+        labels = {label for _, label in matches[0]}
+        if len(labels) != 1 or not labels.isdisjoint({None, "", "unidentified"}):
+            raise ValueError(f"{start}s: phrase has no single speaker")
+        return labels.pop()
+
+    for number, check in enumerate(checks, 1):
+        try:
+            relation, first, second = check
+            if relation not in ("same", "different"):
+                raise ValueError("expected same or different")
+            if (speaker(first) == speaker(second)) != (relation == "same"):
+                raise ValueError(f"expected {relation} speakers")
+        except ValueError as error:
+            yield f"Check {number}: {error}"
+
+
+def passages_command(args):
+    try:
+        segments = json.loads(Path(args.transcript).read_text())["segments"]
+        checks = json.loads(Path(args.checks).read_text())
+        failures = list(check_passages(segments, checks))
+    except (OSError, KeyError, TypeError, ValueError, AttributeError) as error:
+        raise SystemExit(f"Cannot check passages: {error}") from error
+    print(f"{len(checks) - len(failures)}/{len(checks)} checks passed")
+    if failures:
+        raise SystemExit("\n".join(failures))
+
+
 def score_command(args):
     scenario = load_scenario(args.scenario)
     truth_path = WORK / "scenarios" / scenario["name"] / "truth.json"
@@ -1180,6 +1225,9 @@ def main():
     command.add_argument("scenario")
     command.add_argument("transcript")
     command.add_argument("--json", action="store_true")
+    command = commands.add_parser("check-passages", help="verify speaker changes against listening notes")
+    command.add_argument("transcript", help="meeting record or transcription helper JSON")
+    command.add_argument("checks", help='JSON list of ["same" or "different", [start, end, phrase], [start, end, phrase]]')
     command = commands.add_parser(
         "replay", help="transcribe an archived live capture mixed and as separate tracks")
     command.add_argument("scenario")
@@ -1215,7 +1263,7 @@ def main():
     args = parser.parse_args()
     handlers = {"setup": setup, "audio": audio, "render": render_command, "offline": offline,
                 "score": score_command, "meeting": meeting, "config": config_command,
-                "replay": replay, "teams-language": teams_language}
+                "replay": replay, "teams-language": teams_language, "check-passages": passages_command}
     handlers[args.command](args)
 
 
